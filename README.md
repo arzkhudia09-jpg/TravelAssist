@@ -4,13 +4,14 @@ Travel Assist is an Android (Kotlin, Jetpack Compose, Material 3) client and Fas
 
 ## What works in this MVP
 
-- JWT registration/login, password hashing, and authenticated API access.
+- Anonymous guest access with server-backed trip data; optional JWT sign-in and account creation that preserves guest-created trips.
+- Optional signed-in-place APK updates from published GitHub releases, plus an Android launcher icon.
 - Trip creation, membership, invitations, itinerary sharing, and a trip dashboard.
 - Route search/recovery and accommodation discovery provider interfaces. With no authorized provider configured, these return an explicit `provider_unavailable` error. `DEMO_MODE=true` opts into clearly marked synthetic development results.
 - Trip expense records, equal/custom participant splits, balances, and greedy settlement suggestions.
 - Trip-member WebSocket chat with persisted messages.
 - Opt-in expiring live-location updates, member access checks, and immediate stop-sharing.
-- Android login, dashboard, route search, trip creation, expense entry, trip chat, and Integrations & Add-ons Center screens.
+- Android guest-first dashboard, optional login/account creation, route search, trip creation, expense entry, trip chat, and Integrations & Add-ons Center screens.
 - Admin-only integration configuration with Fernet-encrypted credentials, a fixed provider catalog, health-test status, and per-user add-on preferences.
 - PostgreSQL Alembic migration and SQLite-backed automated backend tests.
 
@@ -52,17 +53,19 @@ Tests use a temporary SQLite database and do not require PostgreSQL or provider 
 
 [Download the installable APK](https://raw.githubusercontent.com/arzkhudia09-jpg/TravelAssist/main/downloads/TravelAssist-debug.apk).
 
-This is a debug-signed APK for sideloading, not a Play Store release. On first launch, set **API server URL** to `https://travelassist-q5ed.onrender.com/`, tap **Save server**, then create an account or sign in. The APK stores the selected URL on the device.
+This is a debug-signed APK for sideloading, not a Play Store release. The current Android source and CI build default to `https://travelassist-q5ed.onrender.com/`; the URL can still be changed on the sign-in screen. New CI builds are available as the `travel-assist-debug-apk` artifact in the [Actions workflow](https://github.com/arzkhudia09-jpg/TravelAssist/actions/workflows/ci.yml). The checked-in download above must be refreshed from a successful build to include the latest UI and production URL.
+
+The app checks for the latest published GitHub release at startup and displays an in-app update prompt when a newer `vX.Y.Z` release contains `TravelAssist.apk`. Tapping the prompt downloads the APK and opens Android's installer; Android may ask you to allow installs from Travel Assist and always requires confirmation. Installing an update keeps app data and does not require uninstalling. To publish an update, configure the GitHub Actions secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`, then publish a release with a `vX.Y.Z` tag. The release workflow attaches the signed APK automatically. Keep the same keystore for every release; Android will reject updates signed with a different key. The initial install must use an APK signed with that release key (an existing debug-signed install needs a one-time uninstall before switching signing keys).
 
 To build an APK preconfigured for the production API, open `android/` in Android Studio (JDK 17 and Android SDK 35 required), or run from PowerShell:
 
 ```powershell
-.\gradlew.bat --no-daemon -PapiBaseUrl=https://travelassist-q5ed.onrender.com/ assembleDebug
+.\gradlew.bat --no-daemon assembleDebug
 ```
 
 For local development, the emulator URL is `http://10.0.2.2:8000/`; for a physical device set `-PapiBaseUrl=http://<host-lan-ip>:8000/`. Cleartext is enabled only for debug builds.
 
-The sign-in screen also lets you set the API server URL after installing the APK. Use the public HTTPS URL of a deployed backend, or a reachable LAN URL for local development; the backend must be running and initialized before registration or sign-in will work. The app does not bundle or host the backend.
+The profile offers optional sign-in or account creation; creating an account upgrades the guest profile and preserves its trips. The account screen also lets you set the API server URL after installing the APK. Use the public HTTPS URL of a deployed backend, or a reachable LAN URL for local development; the backend must be running and initialized before guest access, registration, or sign-in will work. The app does not bundle or host the backend.
 
 Release builds require `releaseApiBaseUrl` or `TRAVEL_ASSIST_API_BASE_URL` to be set to HTTPS. Release signing variables are documented in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md); no signing key is included.
 
@@ -86,7 +89,7 @@ Confirm provider coverage, rights, pricing, refresh/attribution requirements, an
 - All trip resources are scoped to trip members; chat and location enforce membership.
 - Location is opt-in, expires automatically, and can be stopped by deleting the active share.
 - Keep secrets in environment/secret storage, never in the Android app or source control. Add HTTPS, rate limits, email verification, key rotation, backups, and operational monitoring before production deployment.
-- The MVP does not implement push notifications, payment/booking flows, or production-grade account recovery.
+- The MVP does not implement push notifications, payment/booking flows, or production-grade account recovery. Update prompts are in-app and require the app to be opened; they are not background push notifications.
 
 ## Build and verification status
 

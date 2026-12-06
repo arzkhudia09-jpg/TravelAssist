@@ -40,7 +40,7 @@ jobs:
           mkdir -p "$HOME/.gradle"
           printf '%s\n' 'org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8' >> "$HOME/.gradle/gradle.properties"
       - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - run: gradle --no-daemon assembleDebug testDebugUnitTest
+      - run: gradle --no-daemon -PapiBaseUrl=https://travelassist-q5ed.onrender.com/ assembleDebug testDebugUnitTest
         working-directory: android
       - uses: actions/upload-artifact@v4
         with:

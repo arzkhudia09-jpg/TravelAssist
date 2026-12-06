@@ -48,8 +48,8 @@ The repository includes `render.yaml` for an infrastructure-as-code web service:
 
 - Runtime: Docker
 - Dockerfile: `backend/Dockerfile`
-- Docker build context: repository root
-- Health check: `/health`
+- Docker build context: `backend/`
+- Health check: `/ready` (checks database connectivity and that all application tables exist)
 - Pre-deploy command: `alembic upgrade head`
 - Container port: Render's `PORT` value
 - Bind address: `0.0.0.0`
@@ -66,11 +66,15 @@ INTEGRATION_ENCRYPTION_KEY
 
 Set `ENVIRONMENT=production`, `AUTO_CREATE_TABLES=false`, `DEMO_MODE=false`, and `ACCESS_TOKEN_MINUTES=60`. Render pre-deploy migrations run once as a release step. Do not start migrations in the application container command or add them to the Docker startup command.
 
+If the existing Render service was created manually rather than from this Blueprint, configure its **Pre-Deploy Command** in the Render Dashboard as `alembic upgrade head` and make sure `DATABASE_URL_DIRECT` (or `DATABASE_URL`) is available to that command. Saving `render.yaml` in the repository does not change a manually configured service until the Blueprint is linked and synced. Confirm the deploy log shows the migration command completing before the new instance starts. Do not run `alembic upgrade head` concurrently from application workers or add it to the Docker startup command.
+
+If `/ready` reports that the database schema is not initialized, stop account registration/login attempts and run the migration release step against the intended Neon project/branch. The migration uses Alembic's version table and does not recreate existing production tables.
+
 After deployment:
 
 1. Open `https://<render-service>.onrender.com/health`.
-2. Open `https://<render-service>.onrender.com/ready`.
-3. Verify `alembic current` against the direct Neon endpoint.
+2. Open `https://<render-service>.onrender.com/ready` and confirm it returns HTTP 200.
+3. Verify the migration step ran successfully and `alembic current` reports `0002_integrations` against the direct Neon endpoint.
 4. Configure the Android release URL with `TRAVEL_ASSIST_API_BASE_URL=https://<render-service>.onrender.com/`.
 5. Build the release APK and verify sign-in, trips, and WSS chat.
 
@@ -107,6 +111,8 @@ Set a production HTTPS base URL in `TRAVEL_ASSIST_API_BASE_URL` (or Gradle prope
 - `ANDROID_KEY_PASSWORD`
 
 Then run `gradle --no-daemon assembleRelease`. The keystore must be provisioned and backed up by the release owner. Never commit it or put its password in Gradle files. Without all signing variables, Gradle does not sign the release artifact.
+
+For in-app updates, configure the GitHub Actions secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. Publish a GitHub release tagged `vX.Y.Z`; the Android release workflow builds a signed APK with a higher version code and attaches it as `TravelAssist.apk`. The Android app checks the latest published release when opened and offers the APK for installation. Android requires the user to approve installation, and every APK must use the same release keystore. Existing debug-signed installs need a one-time reinstall using the release-signed APK before in-app updates can work.
 
 ## Production deployment checklist
 

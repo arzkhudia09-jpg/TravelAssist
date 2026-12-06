@@ -13,7 +13,7 @@ class Credentials(BaseModel):
 
 class UserOut(BaseModel):
     id: str
-    email: EmailStr
+    email: str
     username: str
     model_config = ConfigDict(from_attributes=True)
 

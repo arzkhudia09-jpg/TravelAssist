@@ -1,14 +1,28 @@
 package `in`.travelassist.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Looper
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,6 +34,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.core.content.FileProvider
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -45,6 +60,122 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.util.UUID
+
+private val MidnightGlass = darkColorScheme(
+    primary = Color(0xFF8EE9DE),
+    onPrimary = Color(0xFF062C2A),
+    secondary = Color(0xFFB7C7FF),
+    background = Color(0xFF09141F),
+    onBackground = Color(0xFFE6F2F7),
+    surface = Color(0xD91B2B3A),
+    onSurface = Color(0xFFEAF4F8),
+    surfaceVariant = Color(0xB5283B4A),
+    onSurfaceVariant = Color(0xFFC1D2D9),
+    outline = Color(0x8095C7D1),
+)
+
+private val DaylightGlass = lightColorScheme(
+    primary = Color(0xFF087C78),
+    onPrimary = Color.White,
+    secondary = Color(0xFF596A9B),
+    background = Color(0xFFE8F1F4),
+    onBackground = Color(0xFF142630),
+    surface = Color(0xDDF8FCFE),
+    onSurface = Color(0xFF142630),
+    surfaceVariant = Color(0xCFE2EDF1),
+    onSurfaceVariant = Color(0xFF405862),
+    outline = Color(0x8090ABB5),
+)
+
+@Composable
+private fun LiquidGlassBackdrop(isDark: Boolean) {
+    val base = if (isDark) Color(0xFF09141F) else Color(0xFFE8F1F4)
+    val glowA = if (isDark) Color(0xFF0F7773) else Color(0xFF8BD8D0)
+    val glowB = if (isDark) Color(0xFF394B83) else Color(0xFFB8C6EE)
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(
+                Brush.linearGradient(
+                    colors = if (isDark) {
+                        listOf(Color(0xFF101D2A), base, Color(0xFF101A29))
+                    } else {
+                        listOf(Color(0xFFF3FAFB), base, Color(0xFFE8ECF8))
+                    },
+                ),
+            ),
+    ) {
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 84.dp, y = (-58).dp)
+                .size(280.dp)
+                .blur(72.dp)
+                .background(glowA.copy(alpha = 0.62f), CircleShape),
+        )
+        Box(
+            Modifier
+                .align(Alignment.BottomStart)
+                .offset(x = (-84).dp, y = 52.dp)
+                .size(310.dp)
+                .blur(84.dp)
+                .background(glowB.copy(alpha = 0.58f), CircleShape),
+        )
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .offset(x = 108.dp, y = 64.dp)
+                .size(190.dp)
+                .blur(64.dp)
+                .background(glowA.copy(alpha = 0.34f), CircleShape),
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.05f), Color.Transparent, base.copy(alpha = 0.22f)),
+                    ),
+                ),
+        )
+    }
+}
+
+@Composable
+private fun GlassPanel(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val highlight = Color.White.copy(alpha = if (androidx.compose.foundation.isSystemInDarkTheme()) 0.28f else 0.72f)
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                listOf(highlight, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f), Color.Transparent, highlight.copy(alpha = 0.42f)),
+            ),
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(highlight.copy(alpha = 0.16f), Color.Transparent, MaterialTheme.colorScheme.surface.copy(alpha = 0.08f)),
+                    ),
+                )
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content,
+        )
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,6 +205,9 @@ data class ScreenState(
     val assistantContext: Map<String, Any>? = null,
     val settlements: Map<String, Any>? = null,
     val chat: List<String> = emptyList(),
+    val appUpdate: AppUpdate? = null,
+    val updateDownloaded: Boolean = false,
+    val updateError: String? = null,
     val error: String? = null,
     val busy: Boolean = false,
 )
@@ -89,19 +223,114 @@ class TravelViewModel(private val client: ApiClient) : ViewModel() {
     private var locationStartJob: kotlinx.coroutines.Job? = null
     private var locationSessionId: String? = null
     private var locationTripId: String? = null
+    private var downloadedUpdate: java.io.File? = null
 
     init {
-        if (runCatching { client.vault.read() }.getOrNull() != null) {
-            viewModelScope.launch { runCatching { client.api.me() }.onSuccess { _state.update { s -> s.copy(user = it) }; loadTripsData() } }
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true) }
+            try {
+                val savedToken = client.vault.read()
+                if (savedToken != null) {
+                    val user = try {
+                        client.api.me()
+                    } catch (error: retrofit2.HttpException) {
+                        if (error.code() != 401) throw error
+                        client.vault.clear()
+                        null
+                    }
+                    if (user != null) {
+                        _state.update { it.copy(user = user) }
+                        loadTripsData()
+                    } else createGuestSession()
+                } else {
+                    createGuestSession()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                showError(error.message ?: "Unable to start a guest session")
+            } finally {
+                _state.update { it.copy(busy = false) }
+            }
         }
+        checkForUpdates()
     }
 
     fun authenticate(email: String, password: String, username: String?, register: Boolean) = action {
         val credentials = Credentials(email, password, username?.takeIf { register })
-        val result = if (register) client.api.register(credentials) else client.api.login(credentials)
+        val isGuest = _state.value.user?.email?.endsWith("@guest.travelassist.invalid") == true
+        val result = when {
+            register && isGuest -> client.api.upgradeGuest(credentials)
+            register -> client.api.register(credentials)
+            else -> client.api.login(credentials)
+        }
         client.vault.save(result.access_token)
         _state.update { it.copy(user = result.user, error = null) }
         loadTripsData()
+    }
+
+    fun continueAsGuest() = action { createGuestSession() }
+
+    private suspend fun createGuestSession() {
+        val result = client.api.createGuest()
+        client.vault.save(result.access_token)
+        _state.update { it.copy(user = result.user, error = null) }
+        loadTripsData()
+    }
+
+    private fun checkForUpdates() {
+        viewModelScope.launch {
+            try {
+                val update = client.findAppUpdate(BuildConfig.VERSION_NAME)
+                _state.update { it.copy(appUpdate = update, updateError = null, updateDownloaded = false) }
+                downloadedUpdate = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _state.update { it.copy(updateError = error.message ?: "Unable to check for updates") }
+            }
+        }
+    }
+
+    fun refreshUpdates() = checkForUpdates()
+
+    fun installUpdate(context: android.content.Context) {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, updateError = null) }
+            try {
+                val apk = downloadedUpdate ?: client.downloadAppUpdate(
+                    requireNotNull(_state.value.appUpdate) { "No app update is available" },
+                ).also { downloadedUpdate = it }
+                _state.update { it.copy(updateDownloaded = true) }
+                openInstaller(context, apk)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _state.update { it.copy(updateError = error.message ?: "Unable to download the update") }
+            } finally {
+                _state.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    private fun openInstaller(context: android.content.Context, apk: java.io.File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            context.startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            return
+        }
+        val apkUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apk,
+        )
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(apkUri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
     }
 
     fun configureApiBaseUrl(value: String): Boolean = try {
@@ -122,16 +351,32 @@ class TravelViewModel(private val client: ApiClient) : ViewModel() {
         locationSessionId = null
         locationTripId = null
         viewModelScope.launch {
-            var error: String? = null
+            _state.update { it.copy(busy = true, error = null) }
+            var locationError: String? = null
             if (tripId != null) {
                 try {
                     client.api.stopLocation(tripId, sessionId)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (failure: Exception) {
-                    error = failure.message ?: "Could not confirm that location sharing stopped"
+                    locationError = failure.message ?: "Could not confirm that location sharing stopped"
                 }
             }
-            client.vault.clear()
-            _state.value = ScreenState(error = error)
+            try {
+                client.vault.clear()
+                _state.value = ScreenState(busy = true)
+                createGuestSession()
+                _state.update { it.copy(error = locationError) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                _state.update {
+                    it.copy(
+                        error = failure.message ?: "Unable to start a guest session",
+                        busy = false,
+                    )
+                }
+            }
         }
     }
 
@@ -434,18 +679,57 @@ class TravelViewModel(private val client: ApiClient) : ViewModel() {
 fun TravelAssistApp(model: TravelViewModel) {
     val state by model.state.collectAsStateWithLifecycle()
     var screen by remember { mutableStateOf("Trips") }
-    MaterialTheme(colorScheme = if (androidx.compose.foundation.isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-        Surface(Modifier.fillMaxSize()) {
+    var accountMode by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    LaunchedEffect(state.user?.email) {
+        if (state.user?.email?.endsWith("@guest.travelassist.invalid") == false && state.user != null) {
+            accountMode = false
+        }
+    }
+    val isDark = androidx.compose.foundation.isSystemInDarkTheme()
+    MaterialTheme(colorScheme = if (isDark) MidnightGlass else DaylightGlass) {
+        Box(Modifier.fillMaxSize()) {
+            LiquidGlassBackdrop(isDark)
             if (state.user == null) {
-                AuthScreen(state.busy, state.error, model.apiBaseUrl, model::configureApiBaseUrl, model::authenticate)
+                AuthScreen(
+                    state.busy,
+                    state.error,
+                    model.apiBaseUrl,
+                    model::configureApiBaseUrl,
+                    model::authenticate,
+                    model::continueAsGuest,
+                    showBack = false,
+                )
             } else {
                 Scaffold(
-                    topBar = { TopAppBar(title = { Text("Travel Assist") }) },
+                    containerColor = Color.Transparent,
+                    topBar = {
+                        TopAppBar(
+                            title = { Text("Travel Assist", style = MaterialTheme.typography.titleLarge) },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = Color.Transparent,
+                                scrolledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                            ),
+                        )
+                    },
                     bottomBar = {
-                        NavigationBar {
+                        NavigationBar(
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .border(
+                                    BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.36f)),
+                                    RoundedCornerShape(24.dp),
+                                ),
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                            tonalElevation = 0.dp,
+                        ) {
                             listOf("Trips", "Discover", "Expenses", "Trip tools", "Profile").forEach { label ->
                                 NavigationBarItem(
                                     selected = screen == label, onClick = { screen = label },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                                    ),
                                     icon = { Icon(when (label) {
                                         "Discover" -> Icons.Default.Explore
                                         "Expenses" -> Icons.Default.Payments
@@ -458,18 +742,71 @@ fun TravelAssistApp(model: TravelViewModel) {
                         }
                     },
                 ) { padding ->
-                    Column(Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState())) {
-                        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        when (screen) {
-                            "Discover" -> DiscoverScreen(state, model)
-                            "Expenses" -> ExpenseScreen(state, model)
-                            "Trip tools" -> TripToolsScreen(state, model)
-                            "Profile" -> ProfileScreen(state, model) {
-                                screen = "Integrations"
-                                model.refreshIntegrationCenter()
+                    if (accountMode) {
+                        Box(Modifier.fillMaxSize().padding(padding)) {
+                            AuthScreen(
+                                state.busy,
+                                state.error,
+                                model.apiBaseUrl,
+                                model::configureApiBaseUrl,
+                                { email, password, username, register ->
+                                    model.authenticate(email, password, username, register)
+                                },
+                                { accountMode = false },
+                                showBack = true,
+                            )
+                        }
+                    } else {
+                        Column(
+                            Modifier
+                                .fillMaxSize()
+                                .padding(padding)
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            state.appUpdate?.let { update ->
+                                Card(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("Travel Assist update ${update.version} is available")
+                                        Text(
+                                            if (state.updateDownloaded) {
+                                                "The APK is ready. Allow installs from Travel Assist if Android asks, then tap Install update."
+                                            } else {
+                                                "Install it without removing the current app or its saved data."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        Button(
+                                            onClick = { model.installUpdate(context) },
+                                            enabled = !state.busy,
+                                        ) {
+                                            Text(if (state.updateDownloaded) "Install update" else "Download update")
+                                        }
+                                        state.updateError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                                    }
+                                }
                             }
-                            "Integrations" -> IntegrationsScreen(state, model)
-                            else -> TripsScreen(state, model)
+                            GlassPanel(Modifier.fillMaxWidth()) {
+                                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                                when (screen) {
+                                    "Discover" -> DiscoverScreen(state, model)
+                                    "Expenses" -> ExpenseScreen(state, model)
+                                    "Trip tools" -> TripToolsScreen(state, model)
+                                    "Profile" -> ProfileScreen(
+                                        state,
+                                        model,
+                                        onIntegrations = {
+                                            screen = "Integrations"
+                                            model.refreshIntegrationCenter()
+                                        },
+                                        onAccount = { accountMode = true },
+                                        onCheckUpdates = model::refreshUpdates,
+                                    )
+                                    "Integrations" -> IntegrationsScreen(state, model)
+                                    else -> TripsScreen(state, model)
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
                         }
                     }
                 }
@@ -485,41 +822,70 @@ fun AuthScreen(
     apiBaseUrl: String,
     configureApiBaseUrl: (String) -> Boolean,
     authenticate: (String, String, String?, Boolean) -> Unit,
+    continueAsGuest: () -> Unit,
+    showBack: Boolean,
 ) {
     var register by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var serverUrl by remember(apiBaseUrl) { mutableStateOf(apiBaseUrl) }
-    Column(
-        Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.Center,
+    Box(
+        Modifier.fillMaxSize().padding(20.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text("Travel Assist", style = MaterialTheme.typography.headlineLarge)
-        Text("Plan together. Travel confidently.", style = MaterialTheme.typography.bodyLarge)
-        Spacer(Modifier.height(24.dp))
-        OutlinedTextField(
-            serverUrl, { serverUrl = it }, label = { Text("API server URL") },
-            placeholder = { Text("https://api.example.com/") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            singleLine = true, modifier = Modifier.fillMaxWidth(),
-        )
-        Text("Set this to your deployed backend before signing in.", style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(
-            onClick = { configureApiBaseUrl(serverUrl) },
-            enabled = !busy && serverUrl.isNotBlank(), modifier = Modifier.fillMaxWidth(),
-        ) { Text("Save server") }
-        if (register) TextField(username, { username = it }, label = { Text("Username (optional)") }, modifier = Modifier.fillMaxWidth())
-        TextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth())
-        TextField(password, { password = it }, label = { Text("Password (10+ characters)") },
-            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Button(onClick = { authenticate(email.trim(), password, username.trim().takeIf { it.isNotBlank() }, register) },
-            enabled = !busy && email.isNotBlank() && password.length >= 10, modifier = Modifier.fillMaxWidth()) {
-            Text(if (register) "Create account" else "Sign in")
-        }
-        TextButton(onClick = { register = !register }) {
-            Text(if (register) "Already have an account? Sign in" else "Create an account")
+        GlassPanel(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 760.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Default.Explore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(32.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text("TRAVEL, REIMAGINED", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+                Text("Travel Assist", style = MaterialTheme.typography.headlineLarge)
+                Text(
+                    if (showBack) "Sign in or create an account whenever you want."
+                    else "Plan together. Travel confidently.",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    serverUrl, { serverUrl = it }, label = { Text("API server URL") },
+                    placeholder = { Text("https://api.example.com/") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Your secure backend connection", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(
+                    onClick = { configureApiBaseUrl(serverUrl) },
+                    enabled = !busy && serverUrl.isNotBlank(), modifier = Modifier.fillMaxWidth(),
+                ) { Text("Save server") }
+                if (register) TextField(username, { username = it }, label = { Text("Username (optional)") }, modifier = Modifier.fillMaxWidth())
+                TextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth())
+                TextField(password, { password = it }, label = { Text("Password (10+ characters)") },
+                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Button(onClick = { authenticate(email.trim(), password, username.trim().takeIf { it.isNotBlank() }, register) },
+                    enabled = !busy && email.isNotBlank() && password.length >= 10, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (busy) "Please wait…" else if (register) "Create account" else "Sign in")
+                }
+                TextButton(onClick = { register = !register }) {
+                    Text(if (register) "Already have an account? Sign in" else "Create an account")
+                }
+                OutlinedButton(onClick = continueAsGuest, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (showBack) "Back to the app" else "Continue without an account")
+                }
+            }
         }
     }
 }
@@ -544,7 +910,16 @@ fun TripsScreen(state: ScreenState, model: TravelViewModel) {
         enabled = name.isNotBlank() && destination.isNotBlank()) { Text("Create trip") }
     Column {
         state.trips.forEach { trip ->
-            Card(onClick = { model.selectTrip(trip) }, modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+            Card(
+                onClick = { model.selectTrip(trip) },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+            ) {
                 Column(Modifier.padding(14.dp)) {
                     Text(trip.name, style = MaterialTheme.typography.titleMedium)
                     Text(trip.destination)
@@ -737,12 +1112,28 @@ fun TripToolsScreen(state: ScreenState, model: TravelViewModel) {
 }
 
 @Composable
-fun ProfileScreen(state: ScreenState, model: TravelViewModel, onIntegrations: () -> Unit) {
+fun ProfileScreen(
+    state: ScreenState,
+    model: TravelViewModel,
+    onIntegrations: () -> Unit,
+    onAccount: () -> Unit,
+    onCheckUpdates: () -> Unit,
+) {
     Text("Profile", style = MaterialTheme.typography.headlineMedium)
     Text(state.user?.username.orEmpty())
-    Text(state.user?.email.orEmpty())
+    val isGuest = state.user?.email?.endsWith("@guest.travelassist.invalid") == true
+    Text(
+        if (isGuest) "Guest session — create an account to keep access if you reinstall or change devices."
+        else state.user?.email.orEmpty(),
+    )
     Button(onClick = onIntegrations) { Text("Integrations & Add-ons") }
-    Button(onClick = model::signOut) { Text("Sign out") }
+    if (isGuest) {
+        Button(onClick = onAccount) { Text("Sign in / create account") }
+    } else {
+        Button(onClick = model::signOut) { Text("Sign out") }
+    }
+    OutlinedButton(onClick = onCheckUpdates, enabled = !state.busy) { Text("Check for updates") }
+    state.updateError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 }
 
 @Composable
@@ -776,7 +1167,15 @@ fun IntegrationsScreen(state: ScreenState, model: TravelViewModel) {
             && (query.isBlank() || name.contains(query, true) || description.contains(query, true))
     }.forEach { provider ->
         val id = provider["id"]?.toString().orEmpty()
-        Card(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+        ) {
             Column(Modifier.padding(12.dp)) {
                 Text(provider["name"]?.toString().orEmpty(), style = MaterialTheme.typography.titleMedium)
                 Text(provider["category"]?.toString().orEmpty())
@@ -851,7 +1250,15 @@ fun IntegrationsScreen(state: ScreenState, model: TravelViewModel) {
 
 @Composable
 fun DataCard(title: String, data: Map<String, Any>) {
-    Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+    ) {
         Column(Modifier.padding(12.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             data["notice"]?.let { Text(it.toString(), color = MaterialTheme.colorScheme.tertiary) }

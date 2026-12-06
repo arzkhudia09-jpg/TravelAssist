@@ -5,12 +5,18 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
@@ -32,6 +38,7 @@ import javax.crypto.spec.GCMParameterSpec
 data class Credentials(val email: String, val password: String, val username: String? = null)
 data class UserDto(val id: String, val email: String, val username: String)
 data class AuthResponse(val access_token: String, val user: UserDto)
+data class AppUpdate(val version: String, val downloadUrl: String)
 data class TripDto(val id: String, val name: String, val destination: String, val starts_at: String? = null)
 data class SavedRouteDto(val id: String, val source: String, val destination: String)
 data class MemberDto(val user_id: String, val nickname: String, val role: String)
@@ -67,6 +74,8 @@ data class ChatDto(val id: String, val sender_id: String, val message: String, v
 interface TravelApi {
     @POST("api/auth/register") suspend fun register(@Body body: Credentials): AuthResponse
     @POST("api/auth/login") suspend fun login(@Body body: Credentials): AuthResponse
+    @POST("api/auth/guest") suspend fun createGuest(): AuthResponse
+    @POST("api/auth/upgrade") suspend fun upgradeGuest(@Body body: Credentials): AuthResponse
     @GET("api/auth/me") suspend fun me(): UserDto
     @GET("api/integrations") suspend fun integrations(): Map<String, Any>
     @POST("api/admin/integrations") suspend fun configureIntegration(@Body body: Map<String, Any>): Map<String, Any>
@@ -173,9 +182,11 @@ class TokenVault(context: Context) {
 }
 
 class ApiClient(context: Context, baseUrl: String) {
+    private val appContext = context.applicationContext
     val vault = TokenVault(context)
     private val preferences = context.getSharedPreferences("api_settings", Context.MODE_PRIVATE)
     @Volatile private var configuredBaseUrl = preferences.getString("base_url", null) ?: baseUrl
+    private val publicHttp = OkHttpClient()
     private val http = OkHttpClient.Builder()
         .addInterceptor(Interceptor { chain ->
             val request = chain.request().newBuilder().apply {
@@ -218,5 +229,83 @@ class ApiClient(context: Context, baseUrl: String) {
             .replaceFirst("http://", "ws://")
         val url = "${webSocketBaseUrl}api/trips/$tripId/chat"
         return http.newWebSocket(Request.Builder().url(url).header("Authorization", "Bearer $token").build(), listener)
+    }
+
+    suspend fun findAppUpdate(currentVersion: String): AppUpdate? = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url("https://api.github.com/repos/arzkhudia09-jpg/TravelAssist/releases/latest")
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "TravelAssist-Android")
+            .build()
+        publicHttp.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Update check failed (HTTP ${response.code})")
+            val release = JSONObject(response.body?.string() ?: throw IOException("Empty update response"))
+            val version = release.optString("tag_name").removePrefix("v")
+            if (compareVersions(version, currentVersion) <= 0) return@withContext null
+            val assets = release.optJSONArray("assets") ?: throw IOException("Release has no APK assets")
+            val apkUrl = (0 until assets.length())
+                .map { assets.getJSONObject(it) }
+                .firstOrNull { it.optString("name") == "TravelAssist.apk" }
+                ?.optString("browser_download_url")
+                ?.takeIf { it.startsWith("https://") }
+                ?: throw IOException("Release does not include TravelAssist.apk")
+            AppUpdate(version, apkUrl)
+        }
+    }
+
+    suspend fun downloadAppUpdate(update: AppUpdate): File = withContext(Dispatchers.IO) {
+        val parsedUrl = update.downloadUrl.toHttpUrlOrNull()
+            ?: throw IOException("Invalid update download URL")
+        require(parsedUrl.isHttps) { "Update downloads must use HTTPS" }
+        val request = Request.Builder().url(parsedUrl).header("User-Agent", "TravelAssist-Android").build()
+        publicHttp.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("APK download failed (HTTP ${response.code})")
+            val body = response.body ?: throw IOException("Empty APK download")
+            val maxApkBytes = 150L * 1024 * 1024
+            if (body.contentLength() > maxApkBytes) throw IOException("APK download exceeds the size limit")
+            if (body.contentLength() == 0L) throw IOException("Empty APK download")
+            val updateDirectory = File(appContext.cacheDir, "updates")
+            if (!updateDirectory.isDirectory && !updateDirectory.mkdirs()) {
+                throw IOException("Unable to create the update download directory")
+            }
+            val temporaryApk = File(updateDirectory, "TravelAssist.apk.part")
+            val apk = File(updateDirectory, "TravelAssist.apk")
+            try {
+                var totalBytes = 0L
+                body.byteStream().use { input ->
+                    FileOutputStream(temporaryApk).use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            val bytesRead = input.read(buffer)
+                            if (bytesRead < 0) break
+                            totalBytes += bytesRead
+                            if (totalBytes > maxApkBytes) throw IOException("APK download exceeds the size limit")
+                            output.write(buffer, 0, bytesRead)
+                        }
+                    }
+                }
+                if (totalBytes == 0L) throw IOException("Empty APK download")
+                if (apk.exists() && !apk.delete()) throw IOException("Unable to replace the previous APK download")
+                if (!temporaryApk.renameTo(apk)) throw IOException("Unable to save the APK download")
+                apk
+            } catch (error: Exception) {
+                temporaryApk.delete()
+                throw error
+            }
+        }
+    }
+
+    private fun compareVersions(left: String, right: String): Int {
+        val versionPattern = Regex("^\\d+(?:\\.\\d+){1,2}$")
+        require(versionPattern.matches(left) && versionPattern.matches(right)) {
+            "Release version must use a numeric tag such as v1.2.3"
+        }
+        val leftParts = left.split(".").map(String::toInt)
+        val rightParts = right.split(".").map(String::toInt)
+        for (index in 0 until maxOf(leftParts.size, rightParts.size)) {
+            val comparison = (leftParts.getOrElse(index) { 0 }).compareTo(rightParts.getOrElse(index) { 0 })
+            if (comparison != 0) return comparison
+        }
+        return 0
     }
 }

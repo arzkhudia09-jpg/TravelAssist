@@ -4,9 +4,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val productionApiUrl = "https://travelassist-q5ed.onrender.com/"
 val releaseApiUrl = providers.gradleProperty("releaseApiBaseUrl")
     .orElse(providers.environmentVariable("TRAVEL_ASSIST_API_BASE_URL"))
-    .orElse("")
+    .orElse(productionApiUrl)
     .get()
 val releaseStoreFile = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
 val releaseStorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
@@ -24,8 +25,8 @@ android {
         applicationId = "in.travelassist.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = providers.gradleProperty("versionCode").orElse("2").get().toInt()
+        versionName = providers.gradleProperty("versionName").orElse("0.1.1").get()
         manifestPlaceholders["usesCleartextTraffic"] = "false"
     }
 
@@ -42,7 +43,7 @@ android {
 
     buildTypes {
         debug {
-            buildConfigField("String", "API_BASE_URL", "\"${providers.gradleProperty("apiBaseUrl").orElse("http://10.0.2.2:8000/").get()}\"")
+            buildConfigField("String", "API_BASE_URL", "\"${providers.gradleProperty("apiBaseUrl").orElse(productionApiUrl).get()}\"")
             manifestPlaceholders["usesCleartextTraffic"] = "true"
         }
         release {

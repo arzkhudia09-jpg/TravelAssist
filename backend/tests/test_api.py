@@ -23,6 +23,38 @@ def register(client, email="a@example.com", username="traveler"):
     return data["user"], {"Authorization": f"Bearer {data['access_token']}"}
 
 
+def test_readiness_requires_database_schema(tmp_path):
+    app = create_app(f"sqlite:///{tmp_path / 'uninitialized.db'}", auto_create_tables=False)
+    with TestClient(app) as client:
+        response = client.get("/ready")
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Database schema is not initialized"
+
+
+def test_guest_can_use_app_and_upgrade_without_losing_trips(client):
+    guest_response = client.post("/api/auth/guest")
+    assert guest_response.status_code == 201
+    guest_data = guest_response.json()
+    guest_headers = {"Authorization": f"Bearer {guest_data['access_token']}"}
+
+    trip = client.post(
+        "/api/trips", headers=guest_headers, json={"name": "Guest trip", "destination": "Jaipur"},
+    ).json()
+    upgrade = client.post(
+        "/api/auth/upgrade",
+        headers=guest_headers,
+        json={"email": "traveler@example.com", "username": "traveler", "password": "secure-password-123"},
+    )
+    assert upgrade.status_code == 200
+    upgraded_headers = {"Authorization": f"Bearer {upgrade.json()['access_token']}"}
+    assert upgrade.json()["user"]["email"] == "traveler@example.com"
+    assert client.get("/api/trips", headers=upgraded_headers).json()[0]["id"] == trip["id"]
+
+    second_guest = client.post("/api/auth/guest")
+    assert second_guest.status_code == 201
+    assert second_guest.json()["user"]["email"].endswith("@guest.travelassist.invalid")
+
+
 def test_auth_trip_invitation_and_expense_settlement(client):
     owner, owner_headers = register(client)
     guest, guest_headers = register(client, "b@example.com", "guest")

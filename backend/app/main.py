@@ -1,14 +1,15 @@
 import json
+import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from uuid import uuid4
 
 import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from cryptography.fernet import Fernet, InvalidToken
-from sqlalchemy import select
-from sqlalchemy import text
+from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -135,8 +136,11 @@ def create_app(database_url: str | None = None, auto_create_tables: bool | None 
         try:
             with engine.connect() as connection:
                 connection.execute(text("SELECT 1"))
+                missing_tables = set(Base.metadata.tables) - set(inspect(connection).get_table_names())
         except SQLAlchemyError:
             raise HTTPException(status_code=503, detail="Database is not ready")
+        if missing_tables:
+            raise HTTPException(status_code=503, detail="Database schema is not initialized")
         return {"status": "ready"}
 
     @app.get("/api/integrations")
@@ -300,6 +304,41 @@ def create_app(database_url: str | None = None, auto_create_tables: bool | None 
             raise HTTPException(status_code=409, detail="Username is already taken")
         user = User(email=payload.email.lower(), username=username, password_hash=hash_password(payload.password))
         db.add(user)
+        db.commit()
+        db.refresh(user)
+        return {"access_token": issue_token(user.id), "user": user}
+
+    @app.post("/api/auth/guest", response_model=TokenOut, status_code=201)
+    def create_guest(db: Session = Depends(get_db)):
+        guest_id = uuid4().hex
+        user = User(
+            email=f"guest-{guest_id}@guest.travelassist.invalid",
+            username=f"Traveler-{guest_id[:12]}",
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+        return {"access_token": issue_token(user.id), "user": user}
+
+    @app.post("/api/auth/upgrade", response_model=TokenOut)
+    def upgrade_guest(
+        payload: Credentials,
+        authorization: str | None = Header(default=None),
+        db: Session = Depends(get_db),
+    ):
+        user = authenticated(authorization, db)
+        if not user.email.endswith("@guest.travelassist.invalid"):
+            raise HTTPException(status_code=409, detail="Only a guest profile can be upgraded")
+        email = payload.email.lower()
+        if db.scalar(select(User).where(User.email == email, User.id != user.id)):
+            raise HTTPException(status_code=409, detail="Email is already registered")
+        username = payload.username or email.split("@", 1)[0][:40]
+        if db.scalar(select(User).where(User.username == username, User.id != user.id)):
+            raise HTTPException(status_code=409, detail="Username is already taken")
+        user.email = email
+        user.username = username
+        user.password_hash = hash_password(payload.password)
         db.commit()
         db.refresh(user)
         return {"access_token": issue_token(user.id), "user": user}
