@@ -51,9 +51,9 @@ Tests use a temporary SQLite database and do not require PostgreSQL or provider 
 
 ## Android
 
-[Download the installable APK](https://raw.githubusercontent.com/arzkhudia09-jpg/TravelAssist/main/downloads/TravelAssist-debug.apk).
+[Download the latest installable APK (includes the app icon)](https://raw.githubusercontent.com/arzkhudia09-jpg/TravelAssist/main/downloads/TravelAssist-debug.apk).
 
-This is a debug-signed APK for sideloading, not a Play Store release. The current Android source and CI build default to `https://travelassist-q5ed.onrender.com/`; the URL can still be changed on the sign-in screen. New CI builds are available as the `travel-assist-debug-apk` artifact in the [Actions workflow](https://github.com/arzkhudia09-jpg/TravelAssist/actions/workflows/ci.yml). The checked-in download above must be refreshed from a successful build to include the latest UI and production URL.
+This is a debug-signed APK for sideloading, not a Play Store release. The current Android source and CI build default to `https://travelassist-q5ed.onrender.com/`; the URL can still be changed on the sign-in screen. New CI builds are available as the `travel-assist-debug-apk` artifact in the [Actions workflow](https://github.com/arzkhudia09-jpg/TravelAssist/actions/workflows/ci.yml). The linked APK has been refreshed from the [latest successful CI build](https://github.com/arzkhudia09-jpg/TravelAssist/actions/runs/47667694349).
 
 The app checks for the latest published GitHub release at startup and displays an in-app update prompt when a newer `vX.Y.Z` release contains `TravelAssist.apk`. Tapping the prompt downloads the APK and opens Android's installer; Android may ask you to allow installs from Travel Assist and always requires confirmation. Installing an update keeps app data and does not require uninstalling. To publish an update, configure the GitHub Actions secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`, then publish a release with a `vX.Y.Z` tag. The release workflow attaches the signed APK automatically. Keep the same keystore for every release; Android will reject updates signed with a different key. The initial install must use an APK signed with that release key (an existing debug-signed install needs a one-time uninstall before switching signing keys).
 
