@@ -238,6 +238,7 @@ class ApiClient(context: Context, baseUrl: String) {
             .header("User-Agent", "TravelAssist-Android")
             .build()
         publicHttp.newCall(request).execute().use { response ->
+            if (response.code == 404) return@withContext null
             if (!response.isSuccessful) throw IOException("Update check failed (HTTP ${response.code})")
             val release = JSONObject(response.body?.string() ?: throw IOException("Empty update response"))
             val version = release.optString("tag_name").removePrefix("v")
