@@ -9,6 +9,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.provider.Settings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,6 +40,7 @@ import androidx.core.content.FileProvider
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -724,7 +727,7 @@ fun TravelAssistApp(model: TravelViewModel) {
                             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
                             tonalElevation = 0.dp,
                         ) {
-                            listOf("Trips", "Discover", "Expenses", "Trip tools", "Profile").forEach { label ->
+                            listOf("Trips", "Discover", "Map", "Expenses", "Trip tools", "Profile").forEach { label ->
                                 NavigationBarItem(
                                     selected = screen == label, onClick = { screen = label },
                                     colors = NavigationBarItemDefaults.colors(
@@ -732,6 +735,7 @@ fun TravelAssistApp(model: TravelViewModel) {
                                     ),
                                     icon = { Icon(when (label) {
                                         "Discover" -> Icons.Default.Explore
+                                        "Map" -> Icons.Default.Map
                                         "Expenses" -> Icons.Default.Payments
                                         "Trip tools" -> Icons.Default.Group
                                         "Profile" -> Icons.Default.Person
@@ -790,6 +794,7 @@ fun TravelAssistApp(model: TravelViewModel) {
                                 state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                                 when (screen) {
                                     "Discover" -> DiscoverScreen(state, model)
+                                    "Map" -> MapScreen(state)
                                     "Expenses" -> ExpenseScreen(state, model)
                                     "Trip tools" -> TripToolsScreen(state, model)
                                     "Profile" -> ProfileScreen(
@@ -982,6 +987,93 @@ fun DiscoverScreen(state: ScreenState, model: TravelViewModel) {
     }
     state.recoveryResult?.let { DataCard("Recovery options", it) }
     state.stayResult?.let { DataCard("Accommodation results", it) }
+}
+
+@Composable
+fun MapScreen(state: ScreenState) {
+    val trip = state.activeTrip
+    val mapUrl = remember(trip?.id, trip?.destination, state.itinerary) {
+        buildTripMapUrl(trip, state.itinerary)
+    }
+    val uriHandler = LocalUriHandler.current
+
+    Text("Trip map", style = MaterialTheme.typography.headlineMedium)
+    Text(
+        trip?.let {
+            "Directions for ${it.name}, synced with its shared itinerary"
+        } ?: "Select a trip in Trips to show its route",
+    )
+
+    if (trip == null) {
+        Text("The map will update automatically after a trip is selected.")
+        return
+    }
+
+    Text("Start: ${trip.destination}")
+    if (state.itinerary.isNotEmpty()) {
+        Text("Planned stops: ${state.itinerary.joinToString(" → ") { it.title }}")
+    }
+
+    AndroidView(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(470.dp)
+            .clip(RoundedCornerShape(22.dp)),
+        factory = { context ->
+            WebView(context).apply {
+                webViewClient = WebViewClient()
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                tag = mapUrl
+                loadUrl(mapUrl)
+            }
+        },
+        update = { webView ->
+            if (webView.tag != mapUrl) {
+                webView.tag = mapUrl
+                webView.loadUrl(mapUrl)
+            }
+        },
+    )
+
+    Button(onClick = { uriHandler.openUri(mapUrl) }) {
+        Text("Open directions in Google Maps")
+    }
+}
+
+private fun buildTripMapUrl(trip: TripDto?, itinerary: List<ItineraryDto>): String {
+    val destination = trip?.destination?.trim().orEmpty()
+    if (destination.isEmpty()) {
+        return "https://www.google.com/maps"
+    }
+
+    val stops = itinerary.map { item ->
+        listOf(item.title.trim(), item.details.trim())
+            .filter(String::isNotBlank)
+            .joinToString(", ")
+    }.filter(String::isNotBlank)
+
+    if (stops.isEmpty()) {
+        return Uri.parse("https://www.google.com/maps/search/")
+            .buildUpon()
+            .appendQueryParameter("api", "1")
+            .appendQueryParameter("query", destination)
+            .build()
+            .toString()
+    }
+
+    val builder = Uri.parse("https://www.google.com/maps/dir/")
+        .buildUpon()
+        .appendQueryParameter("api", "1")
+        .appendQueryParameter("origin", destination)
+        .appendQueryParameter("destination", stops.last())
+        .appendQueryParameter("travelmode", "driving")
+
+    if (stops.size > 1) {
+        builder.appendQueryParameter("waypoints", stops.dropLast(1).joinToString("|"))
+    }
+
+    return builder.build().toString()
 }
 
 @Composable
