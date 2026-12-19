@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = 587
+    resend_api_key: str = ""
+    email_from: str = ""
 
     model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parents[2] / ".env", extra="ignore")
 

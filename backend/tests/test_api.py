@@ -1,3 +1,4 @@
+import json
 import smtplib
 from uuid import uuid4
 
@@ -6,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app import main as main_module
 from app.config import settings
+from app import email as email_module
 from app.email import send_invitation_email
 from app.main import create_app
 from app.providers import rank_routes
@@ -155,11 +157,49 @@ def test_invitation_email_uses_configured_smtp_credentials(monkeypatch):
     monkeypatch.setattr(settings, "smtp_email", "sender@example.com")
     monkeypatch.setattr(settings, "smtp_password", "smtp-app-password")
     monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
+    monkeypatch.setattr(settings, "resend_api_key", "")
     monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
 
     send_invitation_email(
         "friend@example.com", "Mountain trip", "traveler", "sender@example.com",
     )
+
+
+def test_invitation_email_uses_resend_api_when_configured(monkeypatch):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+    requests = []
+
+    def fake_urlopen(request, timeout):
+        requests.append((request, timeout))
+        return FakeResponse()
+
+    monkeypatch.setattr(settings, "resend_api_key", "resend-test-key")
+    monkeypatch.setattr(settings, "email_from", "Travel Assist <invites@example.com>")
+    monkeypatch.setattr(settings, "smtp_email", "")
+    monkeypatch.setattr(settings, "smtp_password", "")
+    monkeypatch.setattr(email_module, "urlopen", fake_urlopen)
+
+    send_invitation_email(
+        "friend@example.com", "Mountain trip", "traveler", "sender@example.com",
+    )
+
+    request, timeout = requests[0]
+    payload = json.loads(request.data)
+    assert request.full_url == "https://api.resend.com/emails"
+    assert request.headers["Authorization"] == "Bearer resend-test-key"
+    assert timeout == 15
+    assert payload["from"] == "Travel Assist <invites@example.com>"
+    assert payload["to"] == ["friend@example.com"]
+    assert payload["subject"] == "Trip invitation: Mountain trip"
+    assert "traveler has invited you to Mountain trip." in payload["text"]
+    assert "Sender email: sender@example.com" in payload["text"]
+    assert "TravelAssist/releases/latest/download/TravelAssist.apk" in payload["text"]
 
 
 def test_private_trip_and_expense_input_validation(client):

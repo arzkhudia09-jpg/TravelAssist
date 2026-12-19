@@ -479,7 +479,10 @@ def create_app(database_url: str | None = None, auto_create_tables: bool | None 
             db.rollback()
             raise HTTPException(
                 status_code=503,
-                detail="Invitation email is not configured. Set SMTP_EMAIL and SMTP_PASSWORD.",
+                detail=(
+                    "Invitation email is not configured. Set RESEND_API_KEY and EMAIL_FROM, "
+                    "or SMTP_EMAIL and SMTP_PASSWORD."
+                ),
             )
         except (smtplib.SMTPException, OSError):
             db.rollback()
