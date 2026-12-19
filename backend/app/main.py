@@ -1,5 +1,7 @@
 import json
+import logging
 import secrets
+import smtplib
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -16,6 +18,7 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .assistant import build_trip_context
 from .db import Base, make_session_factory
+from .email import EmailConfigurationError, send_invitation_email
 from .integrations import ADDONS, INTEGRATIONS, provider_registry
 from .models import (
     ChatMessage, Expense, ExpenseSplit, IntegrationAudit, IntegrationConfig, Invitation,
@@ -28,6 +31,9 @@ from .schemas import (
     StaySearch, TokenOut, TripCreate, UserOut,
 )
 from .security import decode_token, hash_password, issue_token, verify_password
+
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(database_url: str | None = None, auto_create_tables: bool | None = None) -> FastAPI:
@@ -466,6 +472,22 @@ def create_app(database_url: str | None = None, auto_create_tables: bool | None 
             raise HTTPException(status_code=409, detail="User is already a trip member")
         invitation = Invitation(trip_id=trip_id, email=email, invited_by=user.id)
         db.add(invitation)
+        db.flush()
+        try:
+            send_invitation_email(email, trip.name, user.username)
+        except EmailConfigurationError:
+            db.rollback()
+            raise HTTPException(
+                status_code=503,
+                detail="Invitation email is not configured. Set SMTP_EMAIL and SMTP_PASSWORD.",
+            )
+        except (smtplib.SMTPException, OSError):
+            db.rollback()
+            logger.exception("Failed to send a trip invitation email")
+            raise HTTPException(
+                status_code=502,
+                detail="Could not send the invitation email. Please try again later.",
+            )
         db.commit()
         db.refresh(invitation)
         return {"id": invitation.id, "trip_id": trip.id, "email": email, "status": invitation.status}

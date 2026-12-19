@@ -27,3 +27,7 @@ services:
         sync: false
       - key: INTEGRATION_ENCRYPTION_KEY
         sync: false
+      - key: SMTP_EMAIL
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false

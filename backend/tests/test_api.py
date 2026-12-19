@@ -1,14 +1,19 @@
-import pytest
-from fastapi.testclient import TestClient
+import smtplib
 from uuid import uuid4
 
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main as main_module
 from app.config import settings
+from app.email import send_invitation_email
 from app.main import create_app
 from app.providers import rank_routes
 
 
 @pytest.fixture
-def client(tmp_path):
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(main_module, "send_invitation_email", lambda *_args: None)
     app = create_app(f"sqlite:///{tmp_path / 'test.db'}")
     with TestClient(app) as test_client:
         yield test_client
@@ -78,6 +83,76 @@ def test_auth_trip_invitation_and_expense_settlement(client):
         "from_user_id": guest["id"], "to_user_id": owner["id"], "amount": 50,
     }]
     assert client.get("/api/dashboard", headers=guest_headers).json()["upcoming"][0]["id"] == trip["id"]
+
+
+def test_invitation_sends_email_to_entered_address(client, monkeypatch):
+    sent = []
+    monkeypatch.setattr(main_module, "send_invitation_email", lambda *args: sent.append(args))
+    _, owner_headers = register(client)
+    trip = client.post(
+        "/api/trips", headers=owner_headers, json={"name": "Coastal weekend", "destination": "Goa"},
+    ).json()
+
+    response = client.post(
+        f"/api/trips/{trip['id']}/invitations",
+        headers=owner_headers,
+        json={"email": "friend@example.com"},
+    )
+
+    assert response.status_code == 201
+    assert sent == [("friend@example.com", "Coastal weekend", "traveler")]
+
+
+def test_invitation_is_not_saved_when_email_delivery_fails(client, monkeypatch):
+    def fail_to_send(*_args):
+        raise OSError("SMTP connection failed")
+
+    monkeypatch.setattr(main_module, "send_invitation_email", fail_to_send)
+    _, owner_headers = register(client)
+    _, invitee_headers = register(client, "friend@example.com", "friend")
+    trip = client.post(
+        "/api/trips", headers=owner_headers, json={"name": "Coastal weekend", "destination": "Goa"},
+    ).json()
+
+    response = client.post(
+        f"/api/trips/{trip['id']}/invitations",
+        headers=owner_headers,
+        json={"email": "friend@example.com"},
+    )
+
+    assert response.status_code == 502
+    assert client.get("/api/invitations", headers=invitee_headers).json() == []
+
+
+def test_invitation_email_uses_configured_smtp_credentials(monkeypatch):
+    class FakeSMTP:
+        def __init__(self, host, port, timeout):
+            assert (host, port, timeout) == ("smtp.example.com", 587, 15)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def starttls(self, context):
+            assert context is not None
+
+        def login(self, email, password):
+            assert (email, password) == ("sender@example.com", "smtp-app-password")
+
+        def send_message(self, message):
+            assert message["To"] == "friend@example.com"
+            assert "Mountain trip" in message["Subject"]
+            assert "traveler invited you" in message.get_content()
+            return {}
+
+    monkeypatch.setattr(settings, "smtp_email", "sender@example.com")
+    monkeypatch.setattr(settings, "smtp_password", "smtp-app-password")
+    monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
+    monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
+
+    send_invitation_email("friend@example.com", "Mountain trip", "traveler")
 
 
 def test_private_trip_and_expense_input_validation(client):

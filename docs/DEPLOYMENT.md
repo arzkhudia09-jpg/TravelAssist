@@ -62,9 +62,13 @@ DATABASE_URL_DIRECT
 CORS_ORIGINS
 ADMIN_EMAILS
 INTEGRATION_ENCRYPTION_KEY
+SMTP_EMAIL
+SMTP_PASSWORD
 ```
 
 Set `ENVIRONMENT=production`, `AUTO_CREATE_TABLES=false`, `DEMO_MODE=false`, and `ACCESS_TOKEN_MINUTES=60`. Render pre-deploy migrations run once as a release step. Do not start migrations in the application container command or add them to the Docker startup command.
+
+For trip invitation emails, set `SMTP_EMAIL` to the sending mailbox and `SMTP_PASSWORD` to its SMTP/app password. Gmail is the default SMTP provider (`smtp.gmail.com`, port `587`); set `SMTP_HOST` and `SMTP_PORT` if using another provider. For Gmail, use a Google App Password rather than the account password. Keep the password in Render's environment settings and never commit it.
 
 If the existing Render service was created manually rather than from this Blueprint, configure its **Pre-Deploy Command** in the Render Dashboard as `alembic upgrade head` and make sure `DATABASE_URL_DIRECT` (or `DATABASE_URL`) is available to that command. Saving `render.yaml` in the repository does not change a manually configured service until the Blueprint is linked and synced. Confirm the deploy log shows the migration command completing before the new instance starts. Do not run `alembic upgrade head` concurrently from application workers or add it to the Docker startup command.
 
