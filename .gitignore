@@ -11,3 +11,4 @@ android/**/build/
 *.jks
 *.keystore
 *.log
+APP_UPDATE_INSTRUCTIONS.md
