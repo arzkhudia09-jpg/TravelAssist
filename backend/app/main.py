@@ -474,7 +474,7 @@ def create_app(database_url: str | None = None, auto_create_tables: bool | None 
         db.add(invitation)
         db.flush()
         try:
-            send_invitation_email(email, trip.name, user.username)
+            send_invitation_email(email, trip.name, user.username, user.email)
         except EmailConfigurationError:
             db.rollback()
             raise HTTPException(

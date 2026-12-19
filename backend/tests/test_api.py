@@ -100,7 +100,7 @@ def test_invitation_sends_email_to_entered_address(client, monkeypatch):
     )
 
     assert response.status_code == 201
-    assert sent == [("friend@example.com", "Coastal weekend", "traveler")]
+    assert sent == [("friend@example.com", "Coastal weekend", "traveler", "a@example.com")]
 
 
 def test_invitation_is_not_saved_when_email_delivery_fails(client, monkeypatch):
@@ -143,8 +143,13 @@ def test_invitation_email_uses_configured_smtp_credentials(monkeypatch):
 
         def send_message(self, message):
             assert message["To"] == "friend@example.com"
-            assert "Mountain trip" in message["Subject"]
-            assert "traveler invited you" in message.get_content()
+            assert message["Subject"] == "Trip invitation: Mountain trip"
+            assert "traveler has invited you to Mountain trip." in message.get_content()
+            assert "Sender email: sender@example.com" in message.get_content()
+            assert (
+                "https://github.com/arzkhudia09-jpg/TravelAssist/releases/latest/download/TravelAssist.apk"
+                in message.get_content()
+            )
             return {}
 
     monkeypatch.setattr(settings, "smtp_email", "sender@example.com")
@@ -152,7 +157,9 @@ def test_invitation_email_uses_configured_smtp_credentials(monkeypatch):
     monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
     monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
 
-    send_invitation_email("friend@example.com", "Mountain trip", "traveler")
+    send_invitation_email(
+        "friend@example.com", "Mountain trip", "traveler", "sender@example.com",
+    )
 
 
 def test_private_trip_and_expense_input_validation(client):

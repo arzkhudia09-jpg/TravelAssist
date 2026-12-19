@@ -19,7 +19,7 @@ All `/api` endpoints require `Authorization: Bearer <access_token>` except regis
 | GET | `/api/dashboard` | Upcoming/ongoing/completed trips, invitations, saved routes |
 | GET, POST | `/api/trips` | List memberships / create a solo or group trip |
 | GET | `/api/trips/{trip_id}` | Member-only trip details, members, shared itinerary |
-| POST | `/api/trips/{trip_id}/invitations` | Invite an existing or future account by email |
+| POST | `/api/trips/{trip_id}/invitations` | Invite an existing or future account by email; sends a trip email with inviter details and app download link |
 | GET | `/api/invitations` | Pending invitations for the signed-in user |
 | POST | `/api/invitations/{invitation_id}/accept` | Accept an invitation addressed to the signed-in account |
 | PATCH | `/api/trips/{trip_id}/members/me` | Set a trip nickname |
