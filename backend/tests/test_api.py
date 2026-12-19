@@ -1,3 +1,4 @@
+import base64
 import json
 import smtplib
 from uuid import uuid4
@@ -157,6 +158,9 @@ def test_invitation_email_uses_configured_smtp_credentials(monkeypatch):
     monkeypatch.setattr(settings, "smtp_email", "sender@example.com")
     monkeypatch.setattr(settings, "smtp_password", "smtp-app-password")
     monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
+    monkeypatch.setattr(settings, "mailjet_api_key", "")
+    monkeypatch.setattr(settings, "mailjet_secret_key", "")
+    monkeypatch.setattr(settings, "mailjet_from_email", "")
     monkeypatch.setattr(settings, "resend_api_key", "")
     monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
 
@@ -185,6 +189,9 @@ def test_invitation_email_uses_resend_api_when_configured(monkeypatch):
     monkeypatch.setattr(settings, "email_from", "Travel Assist <invites@example.com>")
     monkeypatch.setattr(settings, "smtp_email", "")
     monkeypatch.setattr(settings, "smtp_password", "")
+    monkeypatch.setattr(settings, "mailjet_api_key", "")
+    monkeypatch.setattr(settings, "mailjet_secret_key", "")
+    monkeypatch.setattr(settings, "mailjet_from_email", "")
     monkeypatch.setattr(email_module, "urlopen", fake_urlopen)
 
     send_invitation_email(
@@ -202,6 +209,77 @@ def test_invitation_email_uses_resend_api_when_configured(monkeypatch):
     assert "traveler has invited you to Mountain trip." in payload["text"]
     assert "Sender email: sender@example.com" in payload["text"]
     assert "TravelAssist/releases/latest/download/TravelAssist.apk" in payload["text"]
+
+
+def test_invitation_email_uses_mailjet_api_when_configured(monkeypatch):
+    class FakeResponse:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def read(self):
+            return b'{"Messages":[{"Status":"success"}]}'
+
+    requests = []
+
+    def fake_urlopen(request, timeout):
+        requests.append((request, timeout))
+        return FakeResponse()
+
+    monkeypatch.setattr(settings, "mailjet_api_key", "mailjet-api-key")
+    monkeypatch.setattr(settings, "mailjet_secret_key", "mailjet-secret-key")
+    monkeypatch.setattr(settings, "mailjet_from_email", "sender@gmail.com")
+    monkeypatch.setattr(settings, "mailjet_from_name", "Travel Assist")
+    monkeypatch.setattr(settings, "resend_api_key", "resend-existing-key")
+    monkeypatch.setattr(settings, "smtp_email", "")
+    monkeypatch.setattr(settings, "smtp_password", "")
+    monkeypatch.setattr(email_module, "urlopen", fake_urlopen)
+
+    send_invitation_email(
+        "friend@example.com", "Mountain trip", "traveler", "sender@example.com",
+    )
+
+    request, timeout = requests[0]
+    payload = json.loads(request.data)
+    assert request.full_url == "https://api.mailjet.com/v3.1/send"
+    encoded_credentials = request.headers["Authorization"].removeprefix("Basic ")
+    assert base64.b64decode(encoded_credentials).decode() == "mailjet-api-key:mailjet-secret-key"
+    assert timeout == 15
+    assert payload["Messages"][0]["From"] == {
+        "Email": "sender@gmail.com",
+        "Name": "Travel Assist",
+    }
+    assert payload["Messages"][0]["To"] == [{"Email": "friend@example.com"}]
+    assert payload["Messages"][0]["Subject"] == "Trip invitation: Mountain trip"
+    assert "traveler has invited you to Mountain trip." in payload["Messages"][0]["TextPart"]
+
+
+def test_mailjet_http_200_with_message_error_fails_delivery(monkeypatch):
+    class FakeResponse:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def read(self):
+            return b'{"Messages":[{"Status":"error","Errors":[{"ErrorMessage":"Sender not verified"}]}]}'
+
+    monkeypatch.setattr(settings, "mailjet_api_key", "mailjet-api-key")
+    monkeypatch.setattr(settings, "mailjet_secret_key", "mailjet-secret-key")
+    monkeypatch.setattr(settings, "mailjet_from_email", "sender@gmail.com")
+    monkeypatch.setattr(email_module, "urlopen", lambda *_args, **_kwargs: FakeResponse())
+
+    with pytest.raises(email_module.EmailDeliveryError, match="did not accept"):
+        send_invitation_email(
+            "friend@example.com", "Mountain trip", "traveler", "sender@example.com",
+        )
 
 
 def test_private_trip_and_expense_input_validation(client):

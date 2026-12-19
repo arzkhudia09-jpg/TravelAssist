@@ -66,11 +66,14 @@ SMTP_EMAIL
 SMTP_PASSWORD
 RESEND_API_KEY
 EMAIL_FROM
+MAILJET_API_KEY
+MAILJET_SECRET_KEY
+MAILJET_FROM_EMAIL
 ```
 
 Set `ENVIRONMENT=production`, `AUTO_CREATE_TABLES=false`, `DEMO_MODE=false`, and `ACCESS_TOKEN_MINUTES=60`. Render pre-deploy migrations run once as a release step. Do not start migrations in the application container command or add them to the Docker startup command.
 
-For trip invitation emails on Render Free, use Resend's HTTPS API: set `RESEND_API_KEY` to a Resend API key and `EMAIL_FROM` to a sender address on a domain verified with Resend (for example, `Travel Assist <invites@your-verified-domain.com>`). Render Free blocks outbound SMTP ports 465 and 587, so Gmail SMTP will not work there. The backend prefers Resend when `RESEND_API_KEY` is set. On a paid Render service, SMTP is also supported: set `SMTP_EMAIL` and `SMTP_PASSWORD`; Gmail uses `smtp.gmail.com:587` and requires an App Password. Keep all credentials in Render's environment settings and never commit them.
+For trip invitation emails on Render Free, use an HTTPS email API because Render Free blocks outbound SMTP ports 465 and 587. Mailjet is supported: set `MAILJET_API_KEY`, `MAILJET_SECRET_KEY`, and `MAILJET_FROM_EMAIL`; optionally set `MAILJET_FROM_NAME` (defaults to `Travel Assist`). Verify the sender address in Mailjet before sending. Mailjet's free plan currently lists 6,000 emails/month with a 200/day cap. It allows sender-address verification, but using a Gmail or other free-mail sender can cause spam placement or rejection; a verified custom domain is recommended for reliable delivery. The backend prefers Mailjet when its settings are present, then Resend, then SMTP. Resend uses `RESEND_API_KEY` and a verified-domain `EMAIL_FROM`. On a paid Render service, SMTP is also supported: set `SMTP_EMAIL` and `SMTP_PASSWORD`; Gmail uses `smtp.gmail.com:587` and requires an App Password. Keep all credentials in Render's environment settings and never commit them.
 
 If the existing Render service was created manually rather than from this Blueprint, configure its **Pre-Deploy Command** in the Render Dashboard as `alembic upgrade head` and make sure `DATABASE_URL_DIRECT` (or `DATABASE_URL`) is available to that command. Saving `render.yaml` in the repository does not change a manually configured service until the Blueprint is linked and synced. Confirm the deploy log shows the migration command completing before the new instance starts. Do not run `alembic upgrade head` concurrently from application workers or add it to the Docker startup command.
 

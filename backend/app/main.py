@@ -480,13 +480,18 @@ def create_app(database_url: str | None = None, auto_create_tables: bool | None 
             raise HTTPException(
                 status_code=503,
                 detail=(
-                    "Invitation email is not configured. Set RESEND_API_KEY and EMAIL_FROM, "
-                    "or SMTP_EMAIL and SMTP_PASSWORD."
+                    "Invitation email is not configured. Set MAILJET_API_KEY, "
+                    "MAILJET_SECRET_KEY, and MAILJET_FROM_EMAIL; Resend or SMTP settings "
+                    "are also supported."
                 ),
             )
         except (smtplib.SMTPException, OSError):
             db.rollback()
-            provider = "Resend" if settings.resend_api_key else "SMTP"
+            provider = (
+                "Mailjet"
+                if settings.mailjet_api_key or settings.mailjet_secret_key or settings.mailjet_from_email
+                else "Resend" if settings.resend_api_key else "SMTP"
+            )
             logger.exception("Failed to send an invitation email through %s", provider)
             raise HTTPException(
                 status_code=502,
