@@ -1,14 +1,15 @@
 import base64
 import json
+import logging
 import smtplib
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app import email as email_module
 from app import main as main_module
 from app.config import settings
-from app import email as email_module
 from app.email import send_invitation_email
 from app.main import create_app
 from app.providers import rank_routes
@@ -125,6 +126,28 @@ def test_invitation_is_not_saved_when_email_delivery_fails(client, monkeypatch):
 
     assert response.status_code == 502
     assert client.get("/api/invitations", headers=invitee_headers).json() == []
+
+
+def test_invitation_email_configuration_failure_is_logged(client, monkeypatch, caplog):
+    def fail_without_configuration(*_args):
+        raise main_module.EmailConfigurationError("Mailjet sender is not configured")
+
+    monkeypatch.setattr(main_module, "send_invitation_email", fail_without_configuration)
+    _, owner_headers = register(client)
+    trip = client.post(
+        "/api/trips", headers=owner_headers, json={"name": "Coastal weekend", "destination": "Goa"},
+    ).json()
+
+    with caplog.at_level(logging.INFO):
+        response = client.post(
+            f"/api/trips/{trip['id']}/invitations",
+            headers=owner_headers,
+            json={"email": "friend@example.com"},
+        )
+
+    assert response.status_code == 503
+    assert "Attempting trip invitation email via" in caplog.text
+    assert "Trip invitation email configuration error: Mailjet sender is not configured" in caplog.text
 
 
 def test_invitation_email_uses_configured_smtp_credentials(monkeypatch):

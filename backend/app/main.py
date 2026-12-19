@@ -473,10 +473,19 @@ def create_app(database_url: str | None = None, auto_create_tables: bool | None 
         invitation = Invitation(trip_id=trip_id, email=email, invited_by=user.id)
         db.add(invitation)
         db.flush()
+        provider = (
+            "Mailjet"
+            if settings.mailjet_api_key or settings.mailjet_secret_key or settings.mailjet_from_email
+            else "Resend" if settings.resend_api_key
+            else "SMTP" if settings.smtp_email or settings.smtp_password
+            else "unconfigured"
+        )
+        logger.info("Attempting trip invitation email via %s", provider)
         try:
             send_invitation_email(email, trip.name, user.username, user.email)
-        except EmailConfigurationError:
+        except EmailConfigurationError as error:
             db.rollback()
+            logger.error("Trip invitation email configuration error: %s", error)
             raise HTTPException(
                 status_code=503,
                 detail=(
@@ -487,11 +496,6 @@ def create_app(database_url: str | None = None, auto_create_tables: bool | None 
             )
         except (smtplib.SMTPException, OSError):
             db.rollback()
-            provider = (
-                "Mailjet"
-                if settings.mailjet_api_key or settings.mailjet_secret_key or settings.mailjet_from_email
-                else "Resend" if settings.resend_api_key else "SMTP"
-            )
             logger.exception("Failed to send an invitation email through %s", provider)
             raise HTTPException(
                 status_code=502,
