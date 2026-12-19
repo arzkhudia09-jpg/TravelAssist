@@ -1,6 +1,8 @@
 package `in`.travelassist.app
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
@@ -38,7 +40,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.core.content.FileProvider
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -218,7 +223,6 @@ data class ScreenState(
 class TravelViewModel(private val client: ApiClient) : ViewModel() {
     private val _state = MutableStateFlow(ScreenState())
     val state = _state.asStateFlow()
-    val apiBaseUrl: String get() = client.apiBaseUrl
     private var socket: WebSocket? = null
     private var locationClient: com.google.android.gms.location.FusedLocationProviderClient? = null
     private var locationCallback: LocationCallback? = null
@@ -334,15 +338,6 @@ class TravelViewModel(private val client: ApiClient) : ViewModel() {
                 .setDataAndType(apkUri, "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
         )
-    }
-
-    fun configureApiBaseUrl(value: String): Boolean = try {
-        client.configureBaseUrl(value)
-        _state.update { it.copy(error = null) }
-        true
-    } catch (error: Exception) {
-        showError(error.message ?: "Unable to save the API server URL")
-        false
     }
 
     fun signOut() {
@@ -697,8 +692,6 @@ fun TravelAssistApp(model: TravelViewModel) {
                 AuthScreen(
                     state.busy,
                     state.error,
-                    model.apiBaseUrl,
-                    model::configureApiBaseUrl,
                     model::authenticate,
                     model::continueAsGuest,
                     showBack = false,
@@ -751,8 +744,6 @@ fun TravelAssistApp(model: TravelViewModel) {
                             AuthScreen(
                                 state.busy,
                                 state.error,
-                                model.apiBaseUrl,
-                                model::configureApiBaseUrl,
                                 { email, password, username, register ->
                                     model.authenticate(email, password, username, register)
                                 },
@@ -824,8 +815,6 @@ fun TravelAssistApp(model: TravelViewModel) {
 fun AuthScreen(
     busy: Boolean,
     error: String?,
-    apiBaseUrl: String,
-    configureApiBaseUrl: (String) -> Boolean,
     authenticate: (String, String, String?, Boolean) -> Unit,
     continueAsGuest: () -> Unit,
     showBack: Boolean,
@@ -834,7 +823,8 @@ fun AuthScreen(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
-    var serverUrl by remember(apiBaseUrl) { mutableStateOf(apiBaseUrl) }
+    var passwordVisible by remember { mutableStateOf(false) }
+    val validEmail = android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
     Box(
         Modifier.fillMaxSize().padding(20.dp),
         contentAlignment = Alignment.Center,
@@ -864,24 +854,60 @@ fun AuthScreen(
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Spacer(Modifier.height(8.dp))
+                if (register) {
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text("Username (optional)") },
+                        leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Next,
+                        ),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 OutlinedTextField(
-                    serverUrl, { serverUrl = it }, label = { Text("API server URL") },
-                    placeholder = { Text("https://api.example.com/") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text("Email") },
+                    leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Next,
+                    ),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                Text("Your secure backend connection", style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(
-                    onClick = { configureApiBaseUrl(serverUrl) },
-                    enabled = !busy && serverUrl.isNotBlank(), modifier = Modifier.fillMaxWidth(),
-                ) { Text("Save server") }
-                if (register) TextField(username, { username = it }, label = { Text("Username (optional)") }, modifier = Modifier.fillMaxWidth())
-                TextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth())
-                TextField(password, { password = it }, label = { Text("Password (10+ characters)") },
-                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Password (10+ characters)") },
+                    leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                    trailingIcon = {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                            )
+                        }
+                    },
+                    visualTransformation = if (passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                    ),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Button(onClick = { authenticate(email.trim(), password, username.trim().takeIf { it.isNotBlank() }, register) },
-                    enabled = !busy && email.isNotBlank() && password.length >= 10, modifier = Modifier.fillMaxWidth()) {
+                    enabled = !busy && validEmail && password.length >= 10, modifier = Modifier.fillMaxWidth()) {
                     Text(if (busy) "Please wait…" else if (register) "Create account" else "Sign in")
                 }
                 TextButton(onClick = { register = !register }) {
@@ -995,7 +1021,7 @@ fun MapScreen(state: ScreenState) {
     val mapUrl = remember(trip?.id, trip?.destination, state.itinerary) {
         buildTripMapUrl(trip, state.itinerary)
     }
-    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
 
     Text("Trip map", style = MaterialTheme.typography.headlineMedium)
     Text(
@@ -1036,8 +1062,19 @@ fun MapScreen(state: ScreenState) {
         },
     )
 
-    Button(onClick = { uriHandler.openUri(mapUrl) }) {
+    Button(onClick = { openDirectionsInMaps(context, mapUrl) }) {
         Text("Open directions in Google Maps")
+    }
+}
+
+private fun openDirectionsInMaps(context: Context, mapUrl: String) {
+    val mapUri = Uri.parse(mapUrl)
+    val mapsAppIntent = Intent(Intent.ACTION_VIEW, mapUri)
+        .setPackage("com.google.android.apps.maps")
+    try {
+        context.startActivity(mapsAppIntent)
+    } catch (_: ActivityNotFoundException) {
+        context.startActivity(Intent(Intent.ACTION_VIEW, mapUri))
     }
 }
 

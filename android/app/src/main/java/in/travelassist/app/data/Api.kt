@@ -1,6 +1,5 @@
 package `in`.travelassist.app.data
 
-import `in`.travelassist.app.BuildConfig
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -184,8 +183,7 @@ class TokenVault(context: Context) {
 class ApiClient(context: Context, baseUrl: String) {
     private val appContext = context.applicationContext
     val vault = TokenVault(context)
-    private val preferences = context.getSharedPreferences("api_settings", Context.MODE_PRIVATE)
-    @Volatile private var configuredBaseUrl = preferences.getString("base_url", null) ?: baseUrl
+    private val configuredBaseUrl = baseUrl
     private val publicHttp = OkHttpClient()
     private val http = OkHttpClient.Builder()
         .addInterceptor(Interceptor { chain ->
@@ -198,24 +196,6 @@ class ApiClient(context: Context, baseUrl: String) {
         private set
 
     val apiBaseUrl: String get() = configuredBaseUrl
-
-    fun configureBaseUrl(value: String) {
-        val parsed = value.trim().toHttpUrlOrNull()
-            ?: throw IllegalArgumentException("Enter a valid API server URL, such as https://api.example.com/")
-        require(parsed.scheme == "https" || (BuildConfig.DEBUG && parsed.scheme == "http")) {
-            "Use HTTPS for the API server, or HTTP in a debug build"
-        }
-        require(parsed.username.isEmpty() && parsed.password.isEmpty() && parsed.query == null && parsed.fragment == null) {
-            "The API server URL must not contain credentials, a query, or a fragment"
-        }
-        val normalized = parsed.toString().let { if (it.endsWith("/")) it else "$it/" }
-        val configuredApi = createApi(normalized)
-        check(preferences.edit().putString("base_url", normalized).commit()) {
-            "Unable to save the API server URL"
-        }
-        configuredBaseUrl = normalized
-        api = configuredApi
-    }
 
     private fun createApi(url: String): TravelApi = Retrofit.Builder()
         .baseUrl(url)

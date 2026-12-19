@@ -25,8 +25,8 @@ android {
         applicationId = "in.travelassist.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = providers.gradleProperty("versionCode").orElse("2").get().toInt()
-        versionName = providers.gradleProperty("versionName").orElse("0.1.1").get()
+        versionCode = providers.gradleProperty("versionCode").orElse("4").get().toInt()
+        versionName = providers.gradleProperty("versionName").orElse("0.1.3").get()
         manifestPlaceholders["usesCleartextTraffic"] = "false"
     }
 
