@@ -167,6 +167,8 @@ def test_invitation_email_uses_configured_smtp_credentials(monkeypatch):
 
 def test_invitation_email_uses_resend_api_when_configured(monkeypatch):
     class FakeResponse:
+        status = 200
+
         def __enter__(self):
             return self
 

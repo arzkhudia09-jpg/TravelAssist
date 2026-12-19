@@ -486,7 +486,8 @@ def create_app(database_url: str | None = None, auto_create_tables: bool | None 
             )
         except (smtplib.SMTPException, OSError):
             db.rollback()
-            logger.exception("Failed to send a trip invitation email")
+            provider = "Resend" if settings.resend_api_key else "SMTP"
+            logger.exception("Failed to send an invitation email through %s", provider)
             raise HTTPException(
                 status_code=502,
                 detail="Could not send the invitation email. Please try again later.",

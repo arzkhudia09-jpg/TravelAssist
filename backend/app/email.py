@@ -1,4 +1,5 @@
 import json
+import logging
 import smtplib
 import ssl
 from email.message import EmailMessage
@@ -6,6 +7,8 @@ from urllib.request import Request, urlopen
 
 from .config import settings
 
+
+logger = logging.getLogger(__name__)
 
 APP_DOWNLOAD_URL = (
     "https://github.com/arzkhudia09-jpg/TravelAssist/releases/latest/download/TravelAssist.apk"
@@ -63,7 +66,8 @@ def send_invitation_email(
             },
             method="POST",
         )
-        with urlopen(request, timeout=15):
+        with urlopen(request, timeout=15) as response:
+            logger.info("Resend accepted an invitation email (HTTP %s)", response.status)
             return
 
     with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as smtp:
@@ -72,3 +76,4 @@ def send_invitation_email(
         refused_recipients = smtp.send_message(message)
         if refused_recipients:
             raise smtplib.SMTPRecipientsRefused(refused_recipients)
+        logger.info("SMTP relay accepted an invitation email")
